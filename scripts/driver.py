@@ -252,6 +252,27 @@ def cmd_run(args) -> int:
         return 1
     start_idx = STAGES_ORDER.index(start)
 
+    # 断点续跑也必须过"已完成 stage"的 checkpoint 门。
+    # 只在本次进程内 pause 是可绕过的：pause 时 state.stage 已被 mark_completed
+    # 推进到下一 stage，用户只要再跑一次 `driver run`（不带 --from-stage）就会从
+    # 下一 stage 开始，未签字的 gate 形同虚设。这里 fail-closed 阻断，
+    # --skip-checkpoints 是显式逃生门；返回 2 = 需要用户介入（与 require_sign 一致）。
+    if not args.skip_checkpoints:
+        for prior in STAGES_ORDER[:start_idx]:
+            if prior in s.completed and not is_signed(s, prior):
+                spec = get_checkpoint(prior)
+                print(
+                    f"ABORT: checkpoint {prior} 未签字"
+                    f"（{spec.title if spec else prior}）；拒绝从 {start} 续跑。",
+                    file=sys.stderr,
+                )
+                print(
+                    f"  sign first: driver sign --target-dir {target} --checkpoint {prior}",
+                    file=sys.stderr,
+                )
+                print("  (or pass --skip-checkpoints to override)", file=sys.stderr)
+                return 2
+
     end_stage = args.to_stage or STAGES_ORDER[-1]
     if end_stage not in STAGES_ORDER:
         print(f"FAIL: --to-stage {end_stage} 不在 {STAGES_ORDER}", file=sys.stderr)

@@ -97,9 +97,12 @@ def is_paper_dir(p: Path) -> bool:
 def safe_load_state(state_path: Path) -> Optional[dict]:
     """尝试加载 state.json; 损坏返回 None。"""
     try:
-        return json.loads(state_path.read_text(encoding="utf-8"))
+        data = json.loads(state_path.read_text(encoding="utf-8"))
     except Exception:
         return None
+    # 合法 JSON 但顶层不是 object（如 "[1,2,3]"）同样视为损坏：
+    # 否则下游 state.get(...) 会抛 AttributeError，整轮只读扫描被打断。
+    return data if isinstance(data, dict) else None
 
 
 def collect_papers(root: Path) -> list:
