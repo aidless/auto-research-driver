@@ -197,7 +197,7 @@ results. The table below records what was actually executed in this pass.
 |---|---|---|
 | `driver.py --help` subcommands | 8 (`run`, `status`, `reset`, `sign`, `checkpoints`, `alarms`, `scan-alarms`, `provider-check`) | live `python3 scripts/driver.py --help` (exit 0) |
 | `driver.py checkpoints` entries | 6 (S1–S6) | live `python3 scripts/driver.py checkpoints` (exit 0) |
-| `provider_check.py` | `FAIL: config.yaml 没有 provider.minimax 段` | live exit 1: `FAIL: config.yaml 没有 provider.minimax 段（/home/liuzewen/.mavis/config.yaml）` |
+| `provider_check.py` | `FAIL: config.yaml 没有 provider.minimax 段` | live exit 1: `FAIL: config.yaml 没有 provider.minimax 段（~/.mavis/config.yaml）` |
 
 Checkpoint specs as printed live:
 
