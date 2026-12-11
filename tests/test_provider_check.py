@@ -5,10 +5,12 @@
 
 覆盖目标：provider_check.py 行/分支 ≥ 85%（coverage run --branch）
 """
+
 from __future__ import annotations
 
 import io
 import json
+import os
 import sys
 import tempfile
 from contextlib import redirect_stderr, redirect_stdout
@@ -28,6 +30,7 @@ from provider_check import (  # noqa: E402
 
 
 # ---------- 基础校验（5 个，原有） ----------
+
 
 def test_placeholder_rejected():
     """占位符 apiKey 必须 fail。"""
@@ -70,6 +73,7 @@ def test_real_key_format_accepted():
 
 # ---------- v1.1 补测（7 个，凑 ≥85% 覆盖率） ----------
 
+
 def test_load_minimax_config_missing():
     """配置文件不存在 → 返回空 dict（driver 友好的 fail-fast 输入）。"""
     bogus = Path("/nonexistent/path/config.yaml")
@@ -85,12 +89,14 @@ def test_load_minimax_config_yaml():
     # covered by test_load_minimax_config_regex_fallback below; asserting the
     # YAML path in an environment that has no YAML parser is a false failure.
     if provider_check.yaml is None:
-        try:
+        # pytest.skip() 只在 pytest 运行时才安全：本文件也能以脚本方式跑
+        # （`python tests/test_provider_check.py`），那时 skip 会变成未捕获异常 → rc=1。
+        if os.environ.get("PYTEST_CURRENT_TEST"):
             import pytest
-        except ImportError:  # script mode: `py -3 tests/test_provider_check.py`
-            print("SKIP: test_load_minimax_config_yaml (PyYAML not installed)")
-            return
-        pytest.skip("PyYAML not installed; regex fallback is covered separately")
+
+            pytest.skip("PyYAML not installed; regex fallback is covered separately")
+        print("SKIP: test_load_minimax_config_yaml (PyYAML not installed)")
+        return
     yaml_text = (
         "provider:\n"
         "  minimax:\n"
@@ -117,10 +123,7 @@ def test_load_minimax_config_yaml():
 def test_load_minimax_config_regex_fallback():
     """PyYAML 不可用时 → 走 regex fallback 也能抓到 apiKey。"""
     yaml_text = (
-        "provider:\n"
-        "  minimax:\n"
-        "    options:\n"
-        "      apiKey: sk-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n"
+        "provider:\n  minimax:\n    options:\n      apiKey: sk-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n"
     )
     with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False, encoding="utf-8") as f:
         f.write(yaml_text)
@@ -197,15 +200,20 @@ def test_check_provider_ok_and_fail_placeholder():
     )
 
     with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False, encoding="utf-8") as f:
-        f.write(yaml_ok); p_ok = Path(f.name)
+        f.write(yaml_ok)
+        p_ok = Path(f.name)
     with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False, encoding="utf-8") as f:
-        f.write(yaml_bad); p_bad = Path(f.name)
+        f.write(yaml_bad)
+        p_bad = Path(f.name)
     with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False, encoding="utf-8") as f:
-        f.write(yaml_no_minimax); p_no = Path(f.name)
+        f.write(yaml_no_minimax)
+        p_no = Path(f.name)
     with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False, encoding="utf-8") as f:
-        f.write(yaml_default_wrong); p_wrong = Path(f.name)
+        f.write(yaml_default_wrong)
+        p_wrong = Path(f.name)
     with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False, encoding="utf-8") as f:
-        f.write(yaml_no_models); p_no_models = Path(f.name)
+        f.write(yaml_no_models)
+        p_no_models = Path(f.name)
 
     try:
         # 1) OK case
@@ -249,8 +257,10 @@ def test_check_provider_ok_and_fail_placeholder():
         assert "models 为空" in buf_no_models.getvalue()
     finally:
         for p in (p_ok, p_bad, p_no, p_wrong, p_no_models):
-            try: p.unlink()
-            except FileNotFoundError: pass
+            try:
+                p.unlink()
+            except FileNotFoundError:
+                pass
 
     print("PASS: test_check_provider_ok_and_fail_placeholder")
 
@@ -269,10 +279,12 @@ def test_ping_minimax_success_and_failure():
 
     # 1) 成功路径
     fake_resp = mock.MagicMock()
-    fake_resp.read.return_value = json.dumps({
-        "choices": [{"message": {"content": "pong"}}],
-        "usage": {"total_tokens": 5},
-    }).encode("utf-8")
+    fake_resp.read.return_value = json.dumps(
+        {
+            "choices": [{"message": {"content": "pong"}}],
+            "usage": {"total_tokens": 5},
+        }
+    ).encode("utf-8")
     fake_resp.__enter__ = lambda self: self
     fake_resp.__exit__ = lambda self, *a: None
 
@@ -336,6 +348,7 @@ def test_provider_cli_main():
 
 
 # ---------- 入口 ----------
+
 
 def main():
     tests = [
