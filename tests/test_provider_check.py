@@ -128,8 +128,7 @@ def test_load_minimax_config_regex_fallback():
     try:
         with mock.patch.object(provider_check, "yaml", None):
             cfg = load_minimax_config(p)
-        assert cfg.get("_raw") is True
-        assert cfg.get("apiKey", "").startswith("sk-")
+        assert cfg["provider"]["minimax"]["apiKey"].startswith("sk-")
     finally:
         p.unlink()
     print("PASS: test_load_minimax_config_regex_fallback")
