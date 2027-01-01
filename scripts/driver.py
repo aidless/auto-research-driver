@@ -55,11 +55,10 @@ if str(_THIS) not in sys.path:
 
 # 同包内 import（用绝对 import 兼容两种调用方式）
 from state import (
-    DriverState, STAGES_ORDER, load_state, save_state,
-    mark_completed, mark_failed, state_path,
+    DriverState, STAGES_ORDER, load_state, mark_completed, mark_failed, state_path,
 )
 from checkpoints import (
-    CHECKPOINT_PLAN, get_checkpoint, is_signed, sign, require_sign, list_pending,
+    CHECKPOINT_PLAN, get_checkpoint, is_signed, sign, list_pending,
 )
 import provider_check
 from lib import wrappers as W
@@ -80,7 +79,7 @@ def cmd_status(args) -> int:
     打印 state.json 的关键字段 + 列出 pending checkpoint + 报警 + rerun 历史。
     只读，不修改 state。
     """
-    from state import list_alarms, get_stage_reruns
+    from state import list_alarms
     s = load_state(args.target_dir)
     print(f"target      : {args.target_dir}")
     print(f"stage       : {s.stage}")
@@ -253,6 +252,27 @@ def cmd_run(args) -> int:
         return 1
     start_idx = STAGES_ORDER.index(start)
 
+    # 断点续跑也必须过"已完成 stage"的 checkpoint 门。
+    # 只在本次进程内 pause 是可绕过的：pause 时 state.stage 已被 mark_completed
+    # 推进到下一 stage，用户只要再跑一次 `driver run`（不带 --from-stage）就会从
+    # 下一 stage 开始，未签字的 gate 形同虚设。这里 fail-closed 阻断，
+    # --skip-checkpoints 是显式逃生门；返回 2 = 需要用户介入（与 require_sign 一致）。
+    if not args.skip_checkpoints:
+        for prior in STAGES_ORDER[:start_idx]:
+            if prior in s.completed and not is_signed(s, prior):
+                spec = get_checkpoint(prior)
+                print(
+                    f"ABORT: checkpoint {prior} 未签字"
+                    f"（{spec.title if spec else prior}）；拒绝从 {start} 续跑。",
+                    file=sys.stderr,
+                )
+                print(
+                    f"  sign first: driver sign --target-dir {target} --checkpoint {prior}",
+                    file=sys.stderr,
+                )
+                print("  (or pass --skip-checkpoints to override)", file=sys.stderr)
+                return 2
+
     end_stage = args.to_stage or STAGES_ORDER[-1]
     if end_stage not in STAGES_ORDER:
         print(f"FAIL: --to-stage {end_stage} 不在 {STAGES_ORDER}", file=sys.stderr)
@@ -274,7 +294,7 @@ def cmd_run(args) -> int:
         s.artifacts["idea_source"] = idea_source
 
     print("=" * 60)
-    print(f"  auto-research-driver")
+    print("  auto-research-driver")
     print(f"  target      : {target}")
     print(f"  from_stage  : {start}")
     print(f"  review_mode : {args.review_mode}")
@@ -453,7 +473,7 @@ def _stage_s4_draft(target: Path, args, state: DriverState) -> int:
         0 = 成功（无论覆盖或跳过）；非 0 = subprocess 失败
     """
     if (target / "main.tex").exists() and not args.force:
-        print(f"  [s4] main.tex exists; skip (use --force to overwrite)")
+        print("  [s4] main.tex exists; skip (use --force to overwrite)")
         state.artifacts["main_tex"] = str(target / "main.tex")
         return 0
     # 复用 tmlr_pipeline.run_pipeline.py 的 s4 行为

@@ -30,7 +30,7 @@ import sys
 import time
 from collections import Counter
 from dataclasses import dataclass, field, asdict
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
@@ -97,9 +97,12 @@ def is_paper_dir(p: Path) -> bool:
 def safe_load_state(state_path: Path) -> Optional[dict]:
     """尝试加载 state.json; 损坏返回 None。"""
     try:
-        return json.loads(state_path.read_text(encoding="utf-8"))
+        data = json.loads(state_path.read_text(encoding="utf-8"))
     except Exception:
         return None
+    # 合法 JSON 但顶层不是 object（如 "[1,2,3]"）同样视为损坏：
+    # 否则下游 state.get(...) 会抛 AttributeError，整轮只读扫描被打断。
+    return data if isinstance(data, dict) else None
 
 
 def collect_papers(root: Path) -> list:
@@ -275,7 +278,7 @@ def render_markdown(results: list, root: Path, stale_days: int) -> str:
     """生成 Markdown 报告。"""
     lines = []
     ts = datetime.now().isoformat(timespec="seconds")
-    lines.append(f"# 多 Paper 流水线报警汇总报告")
+    lines.append("# 多 Paper 流水线报警汇总报告")
     lines.append("")
     lines.append(f"- **生成时间**: {ts}")
     lines.append(f"- **扫描根目录**: `{root}`")
@@ -339,7 +342,7 @@ def render_markdown(results: list, root: Path, stale_days: int) -> str:
     # 3. 完整 paper 清单
     lines.append("## 完整 Paper 清单")
     lines.append("")
-    lines.append(f"| Paper | Driver | main.tex | main.pdf | refs.bib | 最近修改 | Alarm 数 |")
+    lines.append("| Paper | Driver | main.tex | main.pdf | refs.bib | 最近修改 | Alarm 数 |")
     lines.append("|---|---|---|---|---|---|---|")
     for r in sorted(results, key=lambda x: x.name):
         driver = "✓" if r.has_state else "✗"

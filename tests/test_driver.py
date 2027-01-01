@@ -548,6 +548,60 @@ def test_cmd_run_checkpoint_pause_returns_0_not_failure():
 
 
 # ============================================================
+# 8b. 断点续跑也要过 checkpoint 门（2026-12-04 回归，五问 Q3）
+# ============================================================
+
+def test_cmd_run_refuses_resume_when_earlier_checkpoint_unsigned():
+    """回归：S1 未签字时，再跑一次 driver run 不能绕过 S1 的 gate。
+
+    历史漏洞：pause 时 state.stage 已被 mark_completed 推进到下一 stage，
+    用户不带 --from-stage 再跑就会从下一 stage 直接开始，未签字的 gate 形同虚设。
+    """
+    target = Path(tempfile.mkdtemp(prefix="drv_test_run_"))
+    fake_state = driver.DriverState(stage="s2_lit", completed=["s1_idea"])
+    args = argparse.Namespace(
+        target_dir=target, idea=None, arxiv=None, idea_auto=False,
+        from_stage=None, to_stage="s2_lit",
+        review_mode="simulator",
+        skip_checkpoints=False, skip_provider_check=True, force=False,
+    )
+    with mock.patch.object(driver, "load_state", return_value=fake_state), \
+         mock.patch.object(driver, "_run_stage", return_value=0) as mrun, \
+         mock.patch.object(driver, "mark_completed"):
+        buf = io_str()
+        with redirect_stderr(buf):
+            rc = driver.cmd_run(args)
+    check("unsigned S1 + resume → rc=2", rc == 2, f"got {rc}")
+    check("unsigned S1 + resume → _run_stage NOT called",
+          mrun.call_count == 0, f"called {mrun.call_count} times")
+    err = buf.getvalue()
+    check("stderr names the unsigned checkpoint", "s1_idea" in err, f"stderr: {err[:300]!r}")
+    check("stderr tells user to sign", "driver sign" in err, f"stderr: {err[:300]!r}")
+
+
+def test_cmd_run_allows_resume_when_earlier_checkpoint_signed():
+    """同样的续跑，签名后放行：S2 跑一次并停在 S2 未签字的 gate。"""
+    target = Path(tempfile.mkdtemp(prefix="drv_test_run_"))
+    fake_state = driver.DriverState(stage="s2_lit", completed=["s1_idea"])
+    fake_state.user_signatures["s1_idea"] = True
+    args = argparse.Namespace(
+        target_dir=target, idea=None, arxiv=None, idea_auto=False,
+        from_stage=None, to_stage="s2_lit",
+        review_mode="simulator",
+        skip_checkpoints=False, skip_provider_check=True, force=False,
+    )
+    with mock.patch.object(driver, "load_state", return_value=fake_state), \
+         mock.patch.object(driver, "_run_stage", return_value=0) as mrun, \
+         mock.patch.object(driver, "mark_completed"):
+        buf = io_str()
+        with redirect_stdout(buf):
+            rc = driver.cmd_run(args)
+    check("signed S1 + resume → rc=0 (paused at S2)", rc == 0, f"got {rc}")
+    check("signed S1 + resume → S2 ran once", mrun.call_count == 1,
+          f"called {mrun.call_count} times")
+
+
+# ============================================================
 # 9. main() — parse argv + dispatch
 # ============================================================
 
@@ -635,6 +689,8 @@ def main():
         test_cmd_run_force_reruns_completed_stages,
         test_cmd_run_stage_failure_marks_failed_and_returns_rc,
         test_cmd_run_checkpoint_pause_returns_0_not_failure,
+        test_cmd_run_refuses_resume_when_earlier_checkpoint_unsigned,
+        test_cmd_run_allows_resume_when_earlier_checkpoint_signed,
         test_main_help_returns_0,
         test_main_provider_check_dispatches,
         test_main_unknown_subcommand_returns_nonzero,

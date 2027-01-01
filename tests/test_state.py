@@ -8,7 +8,6 @@
 from __future__ import annotations
 
 import io
-import json
 import sys
 import tempfile
 from contextlib import redirect_stderr, redirect_stdout
@@ -153,6 +152,37 @@ def test_next_stage_at_end():
     # 未知 stage 名 → ValueError 捕获 → 原样返回
     assert _next_stage("bogus_stage") == "bogus_stage"
     print("PASS: test_next_stage_at_end")
+
+
+def test_corrupt_state_non_utf8_bytes_recovers():
+    """非 UTF-8 字节（磁盘损坏场景）也算 corrupt：不抛、备份、重建。"""
+    with tempfile.TemporaryDirectory() as td:
+        td = Path(td)
+        sp = state_path(td)
+        sp.parent.mkdir(parents=True, exist_ok=True)
+        sp.write_bytes(b"\xff\xfe\x00{bad")
+        s = load_state(td)  # 不应抛
+        assert s.stage == "s1_idea"
+        assert s.last_error and "corrupt" in s.last_error
+        assert sp.with_suffix(".json.corrupt").exists()
+        print("PASS: test_corrupt_state_non_utf8_bytes_recovers")
+
+
+def test_corrupt_state_non_dict_json_recovers_without_clobbering_backup():
+    """顶层是 list（合法 JSON）也算 corrupt；已存在的 .corrupt 备份不被覆盖。"""
+    with tempfile.TemporaryDirectory() as td:
+        td = Path(td)
+        sp = state_path(td)
+        sp.parent.mkdir(parents=True, exist_ok=True)
+        old_bak = sp.with_suffix(".json.corrupt")
+        old_bak.write_text("PREVIOUS EVIDENCE", encoding="utf-8")
+        sp.write_text("[1, 2, 3]", encoding="utf-8")
+        s = load_state(td)  # 不应抛 AttributeError
+        assert s.stage == "s1_idea"
+        assert s.last_error and "corrupt" in s.last_error
+        assert old_bak.read_text(encoding="utf-8") == "PREVIOUS EVIDENCE"
+        assert len(list(sp.parent.glob("state.json.corrupt.*"))) == 1
+        print("PASS: test_corrupt_state_non_dict_json_recovers_without_clobbering_backup")
 
 
 def test_state_cli_show_reset_mark_complete():
@@ -325,6 +355,8 @@ def main():
         test_check_budget_respects_state_override,
         test_get_stage_reruns_counts_correctly,
         test_rerun_history_capped_at_50,
+        test_corrupt_state_non_utf8_bytes_recovers,
+        test_corrupt_state_non_dict_json_recovers_without_clobbering_backup,
     ]
     failed = 0
     for t in tests:

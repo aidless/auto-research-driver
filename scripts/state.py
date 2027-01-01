@@ -187,10 +187,18 @@ def load_state(target_dir: Path) -> DriverState:
         now = _now_iso()
         return DriverState(created_at=now, updated_at=now)
     try:
-        return DriverState.from_dict(json.loads(p.read_text(encoding="utf-8")))
-    except (json.JSONDecodeError, KeyError, TypeError) as e:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            # 合法 JSON 但顶层不是 object（如 "[1,2,3]"）也算损坏：
+            # from_dict 的 d.items() 会抛 AttributeError，不能让它穿出去。
+            raise TypeError(f"state.json 顶层应为 object，实际是 {type(data).__name__}")
+        return DriverState.from_dict(data)
+    except (json.JSONDecodeError, KeyError, TypeError, AttributeError, UnicodeDecodeError) as e:
         # state.json 损坏时不要静默——备份后重建
         bak = p.with_suffix(".json.corrupt")
+        if bak.exists():
+            # 不覆盖上一次的损坏备份（连续损坏时保留全部现场）
+            bak = p.with_suffix(f".json.corrupt.{int(time.time())}")
         p.rename(bak)
         print(f"WARN: state.json corrupt, backed up to {bak.name}; starting fresh", file=sys.stderr)
         now = _now_iso()
