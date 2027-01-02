@@ -45,14 +45,33 @@ def load_minimax_config(config_path: Path = CONFIG_PATH) -> dict:
         except yaml.YAMLError as e:
             print(f"WARN: config.yaml parse error: {e}", file=sys.stderr)
             return {}
-    # fallback: 简单 regex 抓 provider.minimax.apiKey
+    # fallback: 简单 regex 抓 provider.minimax.apiKey（返回与 YAML 路径相同的嵌套形状，
+    # 否则 checker 按 cfg["provider"]["minimax"] 取值必然落空）
     out = {"_raw": True}
-    m = re.search(r"provider:\s*\n(?:\s+\w+:.*\n)*?\s+minimax:\s*\n(?:\s+\w+:.*\n)+", text, re.MULTILINE)
+    m = re.search(
+        r"provider:\s*\n(?:\s+[\w.\-]+:.*\n)*?\s+minimax:\s*\n(?:\s+[\w.\-]+:.*\n)+",
+        text,
+        re.MULTILINE,
+    )
     if m:
         block = m.group(0)
+        entry: dict = {}
         km = re.search(r"apiKey:\s*['\"]?([^'\"\s]+)['\"]?", block)
         if km:
-            out["apiKey"] = km.group(1)
+            entry["apiKey"] = km.group(1)
+        models: dict = {}
+        mm = re.search(r"models:\s*\n((?:[ \t]+\S.*\n)+)", block)
+        if mm:
+            for line in mm.group(1).splitlines():
+                km2 = re.match(r"\s+([\w.\-]+):", line)
+                if km2:
+                    models[km2.group(1)] = {}
+        if models:
+            entry["models"] = models
+        out = {"provider": {"minimax": entry}}
+        dm = re.search(r"^defaultModel:\s*['\"]?([^'\"\s]+)['\"]?", text, re.MULTILINE)
+        if dm:
+            out["defaultModel"] = dm.group(1)
     return out
 
 

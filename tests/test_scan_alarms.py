@@ -217,6 +217,17 @@ def test_scan_driver_paper_corrupt_state_marks_orphan():
         assert orphan.severity == "critical"
 
 
+def test_scan_driver_paper_non_dict_state_marks_orphan():
+    """合法 JSON 但顶层是 list（如 "[1,2,3]"）也应落 orphan_state，而不是抛 AttributeError。"""
+    with tempfile.TemporaryDirectory() as td:
+        target = Path(td)
+        (target / ".driver").mkdir()
+        (target / ".driver" / "state.json").write_text("[1, 2, 3]", encoding="utf-8")
+        s = scan_driver_paper(target)  # 不应抛
+        orphan = [a for a in s.alarms if a.category == "orphan_state"]
+        assert orphan and orphan[0].severity == "critical"
+
+
 def test_scan_driver_paper_run_count_3_no_budget_alarm_still_warns():
     """run_count ≥ 3 但 budget alarm 列表为空时，应给一条 warning（run_count 老报警）。
 
@@ -486,6 +497,7 @@ def main():
         test_scan_driver_paper_emits_low_v24_score,
         test_scan_driver_paper_no_low_score_when_above_threshold,
         test_scan_driver_paper_corrupt_state_marks_orphan,
+        test_scan_driver_paper_non_dict_state_marks_orphan,
         test_scan_driver_paper_run_count_3_no_budget_alarm_still_warns,
         # Broad paper 扫描
         test_scan_broad_paper_detects_stale,
